@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react'
 import { Glop } from '../../components/Glop'
 import { repository } from '../../data/repository'
 import type { ResolutionReview } from '../../domain/types'
-import { localDateString } from '../../domain/dates'
-
-const today = () => localDateString()
+import { calendarDaysBetween, localDateString } from '../../domain/dates'
+import { useLocalToday } from '../../hooks/useLocalToday'
 
 export function ResolutionCheckIn() {
+  const today = useLocalToday()
   const [rating, setRating] = useState(3)
   const [reflection, setReflection] = useState('')
   const [nextStep, setNextStep] = useState('')
@@ -19,22 +19,13 @@ export function ResolutionCheckIn() {
     void repository.latestReview().then(review => {
       setLatest(review)
       if (review) { setRating(review.rating); setReflection(review.reflection); setNextStep(review.nextStep) }
-      const lastDate = review?.date
-      const elapsed = lastDate ? Math.floor((new Date(`${today()}T00:00:00`).getTime() - new Date(`${lastDate}T00:00:00`).getTime()) / 86400000) : 999
-      const reminderKey = `resolve-glop-reminder-${today()}`
-      const reminderDays = Number(localStorage.getItem('resolve-reminder-days') ?? '7')
-      const remindersEnabled = localStorage.getItem('resolve-reminder-enabled') !== 'false'
-      if (remindersEnabled && elapsed >= reminderDays && typeof Notification !== 'undefined' && Notification.permission === 'granted' && !localStorage.getItem(reminderKey)) {
-        new Notification('Glop has a quick check-in for you', { body: 'How are your resolutions going? A small reflection can help you reset.', icon: `${import.meta.env.BASE_URL}mascot/glop-pixel.png` })
-        localStorage.setItem(reminderKey, 'shown')
-      }
     }).catch(() => setError('Your check-in could not be loaded from this device.'))
   }, [])
 
   async function save() {
     setError('')
     try {
-      await repository.saveReview({ date: today(), rating, reflection, nextStep })
+      await repository.saveReview({ date: localDateString(), rating, reflection, nextStep })
       setLatest(await repository.latestReview())
       setSaved(true)
       window.setTimeout(() => setSaved(false), 2500)
@@ -48,7 +39,7 @@ export function ResolutionCheckIn() {
     if (result === 'granted') new Notification('Glop from Resolve', { body: 'Your goals are waiting for you. A little progress counts!', icon: `${import.meta.env.BASE_URL}mascot/glop-pixel.png` })
   }
 
-  const daysSince = latest ? Math.floor((new Date(`${today()}T00:00:00`).getTime() - new Date(`${latest.date}T00:00:00`).getTime()) / 86400000) : null
+  const daysSince = latest ? calendarDaysBetween(latest.date, today) : null
   return <section className="glop-checkin surface-panel" aria-labelledby="checkin-title">
     <div className="glop-checkin-intro"><Glop mood="thinking" size="large" /><div><p className="eyebrow">A moment with Glop</p><h2 id="checkin-title" className="section-title">How are your resolutions feeling?</h2><p>Progress isn't always a straight line. Take a moment to check in with yourself.</p></div></div>
     {latest && daysSince !== null && daysSince < 7 && <p className="checkin-last">Last check-in: {latest.date}. You can update it whenever you need.</p>}

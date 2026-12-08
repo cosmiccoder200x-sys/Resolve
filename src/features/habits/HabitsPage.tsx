@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { repository } from '../../data/repository'
 import type { Habit, Resolution } from '../../domain/types'
-import { localDateString } from '../../domain/dates'
+import { useLocalToday } from '../../hooks/useLocalToday'
 import { ErrorMessage } from '../../components/ErrorMessage'
 
 export function HabitsPage() {
@@ -22,7 +22,7 @@ export function HabitsPage() {
     finally { setPendingCheckIns(current => { const next = new Set(current); next.delete(key); return next }) }
   }
   async function remove(habit: Habit) { if (window.confirm(`Delete “${habit.title}” and its check-in history?`)) { try { await repository.deleteHabit(habit.id); await refresh() } catch { setError('Could not delete this habit.') } } }
-  const visible = habits.filter(h => showArchived ? h.archived : !h.archived); const today = localDateString()
+  const visible = habits.filter(h => showArchived ? h.archived : !h.archived); const today = useLocalToday()
   return <section><div className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="page-title">Habits</h1><p className="mt-1 text-sm text-stone-500">Small actions, checked off by day.</p></div><div className="flex gap-4 text-sm"><button className={!showArchived ? 'font-medium' : 'text-stone-500'} onClick={() => setShowArchived(false)}>Active</button><button className={showArchived ? 'font-medium' : 'text-stone-500'} onClick={() => setShowArchived(true)}>Archived</button></div></div>
     {error && <ErrorMessage>{error}</ErrorMessage>}
     {!showArchived && <form onSubmit={submit} className="mt-6 border-y border-stone-200 py-5"><h2 className="font-medium">{editing ? 'Edit habit' : 'Add a daily habit'}</h2><div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="field"><span>Habit name</span><input required aria-label="Habit name" value={title} onChange={e => setTitle(e.target.value)} placeholder="Read for 20 minutes" /></label><label className="field"><span>Link to a resolution (optional)</span><select aria-label="Linked resolution" value={resolutionId} onChange={e => setResolutionId(e.target.value)}><option value="">No linked resolution</option>{resolutions.filter(r => !r.archived).map(r => <option key={r.id} value={r.id}>{r.title}</option>)}</select></label></div><label className="field mt-3"><span>Description (optional)</span><input aria-label="Habit description" value={description} onChange={e => setDescription(e.target.value)} /></label><div className="mt-3 flex gap-3"><button className="button-primary">{editing ? 'Save habit' : 'Add habit'}</button>{editing && <button type="button" className="button-secondary" onClick={reset}>Cancel</button>}</div></form>}

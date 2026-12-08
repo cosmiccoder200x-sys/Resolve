@@ -1,4 +1,5 @@
 import { HashRouter, Route, Routes } from 'react-router-dom'
+import { useReminder } from './hooks/useReminder'
 import { Layout } from './components/Layout'
 import { Dashboard } from './features/dashboard/Dashboard'
 import { HabitsPage } from './features/habits/HabitsPage'
@@ -9,5 +10,6 @@ import { InsightsPage } from './features/insights/InsightsPage'
 import { SettingsPage } from './features/settings/SettingsPage'
 
 export default function App() {
+  useReminder()
   return <HashRouter><Routes><Route element={<Layout />}><Route index element={<Dashboard />} /><Route path="resolutions" element={<ResolutionsPage />} /><Route path="resolutions/new" element={<ResolutionsPage />} /><Route path="resolutions/:id/edit" element={<ResolutionsPage />} /><Route path="resolutions/:id" element={<ResolutionDetail />} /><Route path="habits" element={<HabitsPage />} /><Route path="coach" element={<CoachPage />} /><Route path="insights" element={<InsightsPage />} /><Route path="settings" element={<SettingsPage />} /></Route></Routes></HashRouter>
 }
