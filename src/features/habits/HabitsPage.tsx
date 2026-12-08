@@ -1,32 +1,287 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { format, parseISO } from 'date-fns'
 import { repository } from '../../data/repository'
 import type { Habit, Resolution } from '../../domain/types'
 import { useLocalToday } from '../../hooks/useLocalToday'
+import { calculateHabitStreaks, recentLocalDates } from '../../domain/analytics'
 import { ErrorMessage } from '../../components/ErrorMessage'
 
 export function HabitsPage() {
-  const [habits, setHabits] = useState<Habit[]>([]); const [resolutions, setResolutions] = useState<Resolution[]>([]); const [checkIns, setCheckIns] = useState<{ habitId: string; date: string; createdAt?: string }[]>([])
+  const [habits, setHabits] = useState<Habit[]>([])
+  const [resolutions, setResolutions] = useState<Resolution[]>([])
+  const [checkIns, setCheckIns] = useState<{ habitId: string; date: string; createdAt?: string }[]>([])
   const [pendingCheckIns, setPendingCheckIns] = useState<Set<string>>(new Set())
-  const [title, setTitle] = useState(''); const [description, setDescription] = useState(''); const [resolutionId, setResolutionId] = useState(''); const [editing, setEditing] = useState<string>(); const [showArchived, setShowArchived] = useState(false); const [error, setError] = useState('')
-  async function refresh() { const [h,r,c] = await Promise.all([repository.habits(), repository.resolutions(), repository.checkIns()]); setHabits(h); setResolutions(r); setCheckIns(c) }
-  useEffect(() => { void refresh().catch(() => setError('Could not load habits from local storage.')) }, [])
-  async function submit(event: FormEvent) { event.preventDefault(); if (!title.trim()) { setError('Enter a habit name.'); return } try { await repository.saveHabit({ title: title.trim(), description, ...(resolutionId ? { resolutionId } : {}) }, editing); reset(); await refresh() } catch { setError('Could not save this habit. Your form data is still here; try again.') } }
-  function reset() { setTitle(''); setDescription(''); setResolutionId(''); setEditing(undefined); setError('') }
+  const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
+  const [resolutionId, setResolutionId] = useState('')
+  const [editing, setEditing] = useState<string>()
+  const [showArchived, setShowArchived] = useState(false)
+  const [error, setError] = useState('')
+
+  async function refresh() {
+    const [h, r, c] = await Promise.all([repository.habits(), repository.resolutions(), repository.checkIns()])
+    setHabits(h)
+    setResolutions(r)
+    setCheckIns(c)
+  }
+
+  useEffect(() => {
+    void refresh().catch(() => setError('Could not load habits from local storage.'))
+  }, [])
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (!title.trim()) {
+      setError('Enter a habit name.')
+      return
+    }
+    try {
+      await repository.saveHabit({ title: title.trim(), description, ...(resolutionId ? { resolutionId } : {}) }, editing)
+      reset()
+      await refresh()
+    } catch {
+      setError('Could not save this habit. Your form data is still here; try again.')
+    }
+  }
+
+  function reset() {
+    setTitle('')
+    setDescription('')
+    setResolutionId('')
+    setEditing(undefined)
+    setError('')
+  }
+
   async function check(habitId: string, date: string, checked: boolean) {
     const key = `${habitId}:${date}`
     setPendingCheckIns(current => new Set(current).add(key))
-    setCheckIns(current => checked ? [...current, { habitId, date }] : current.filter(item => item.habitId !== habitId || item.date !== date))
-    try { await repository.setCheckIn(habitId, date, checked); await refresh() }
-    catch { await refresh(); setError('Could not update this check-in. It may already exist.') }
-    finally { setPendingCheckIns(current => { const next = new Set(current); next.delete(key); return next }) }
+    setCheckIns(current =>
+      checked
+        ? [...current, { habitId, date }]
+        : current.filter(item => item.habitId !== habitId || item.date !== date),
+    )
+    try {
+      await repository.setCheckIn(habitId, date, checked)
+      const latest = await repository.checkIns()
+      setCheckIns(current => {
+        const latestMap = new Map<string, { habitId: string; date: string; createdAt?: string }>(
+          latest.map(item => [`${item.habitId}:${item.date}`, item]),
+        )
+        const pendingKeys = new Set(current.filter(item => !item.createdAt).map(item => `${item.habitId}:${item.date}`))
+        for (const pendingKey of pendingKeys) {
+          if (!latestMap.has(pendingKey)) {
+            const optimistic = current.find(item => `${item.habitId}:${item.date}` === pendingKey)
+            if (optimistic) latestMap.set(pendingKey, optimistic)
+          }
+        }
+        return Array.from(latestMap.values())
+      })
+    } catch {
+      await refresh()
+      setError('Could not update this check-in. It may already exist.')
+    } finally {
+      setPendingCheckIns(current => {
+        const next = new Set(current)
+        next.delete(key)
+        return next
+      })
+    }
   }
-  async function remove(habit: Habit) { if (window.confirm(`Delete “${habit.title}” and its check-in history?`)) { try { await repository.deleteHabit(habit.id); await refresh() } catch { setError('Could not delete this habit.') } } }
-  const visible = habits.filter(h => showArchived ? h.archived : !h.archived); const today = useLocalToday()
-  return <section><div className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="page-title">Habits</h1><p className="mt-1 text-sm text-stone-500">Small actions, checked off by day.</p></div><div className="flex gap-4 text-sm"><button className={!showArchived ? 'font-medium' : 'text-stone-500'} onClick={() => setShowArchived(false)}>Active</button><button className={showArchived ? 'font-medium' : 'text-stone-500'} onClick={() => setShowArchived(true)}>Archived</button></div></div>
-    {error && <ErrorMessage>{error}</ErrorMessage>}
-    {!showArchived && <form onSubmit={submit} className="mt-6 border-y border-stone-200 py-5"><h2 className="font-medium">{editing ? 'Edit habit' : 'Add a daily habit'}</h2><div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="field"><span>Habit name</span><input required aria-label="Habit name" value={title} onChange={e => setTitle(e.target.value)} placeholder="Read for 20 minutes" /></label><label className="field"><span>Link to a resolution (optional)</span><select aria-label="Linked resolution" value={resolutionId} onChange={e => setResolutionId(e.target.value)}><option value="">No linked resolution</option>{resolutions.filter(r => !r.archived).map(r => <option key={r.id} value={r.id}>{r.title}</option>)}</select></label></div><label className="field mt-3"><span>Description (optional)</span><input aria-label="Habit description" value={description} onChange={e => setDescription(e.target.value)} /></label><div className="mt-3 flex gap-3"><button className="button-primary">{editing ? 'Save habit' : 'Add habit'}</button>{editing && <button type="button" className="button-secondary" onClick={reset}>Cancel</button>}</div></form>}
-    {visible.length === 0 ? <p className="py-8 text-sm text-stone-500">No active habits today.</p> : <ul className="divide-y divide-stone-200">{visible.map(h => { const linked = resolutions.find(r => r.id === h.resolutionId); const history = checkIns.filter(c => c.habitId === h.id).sort((a,b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')).slice(0, 5); const todayDone = checkIns.some(c => c.habitId === h.id && c.date === today); const checkPending = pendingCheckIns.has(`${h.id}:${today}`); return <li key={h.id} className="py-4"><div className="flex flex-wrap items-start justify-between gap-3"><label className="flex min-w-0 items-start gap-3"><input className="mt-1 h-4 w-4 accent-emerald-800" type="checkbox" checked={todayDone} disabled={checkPending} onChange={e => void check(h.id, today, e.target.checked)} aria-label={`Complete ${h.title} today`} /><span><span className="font-medium">{h.title}</span>{h.description && <span className="block text-sm text-stone-500">{h.description}</span>}{linked && <Link className="mt-1 block text-xs text-stone-500 underline" to={`/resolutions/${linked.id}`}>Linked to {linked.title}</Link>}<span className="mt-2 block text-xs text-stone-500">Recent: {history.length ? history.map(c => c.date).join(' · ') : 'No check-ins yet'}</span></span></label><div className="flex gap-3 text-sm"><button className="text-stone-600 underline" onClick={() => { setEditing(h.id); setTitle(h.title); setDescription(h.description); setResolutionId(h.resolutionId ?? ''); setError('') }}>Edit</button><button className="text-stone-600 underline" onClick={async () => { try { await repository.archiveHabit(h.id, !h.archived); await refresh() } catch { setError('Could not update archive status.') } }}>{h.archived ? 'Restore' : 'Archive'}</button><button className="text-red-800 underline" onClick={() => void remove(h)}>Delete</button></div></div></li> })}</ul>}
-    <section className="mt-10 border-t border-stone-200 pt-5"><h2 className="section-title mt-0">Check-in history</h2><p className="text-sm text-stone-500">Each habit shows its five most recent check-ins. Use its checkbox above to record or undo today’s check-in.</p></section>
-  </section>
+
+  async function remove(habit: Habit) {
+    if (window.confirm(`Delete “${habit.title}” and its check-in history?`)) {
+      try {
+        await repository.deleteHabit(habit.id)
+        await refresh()
+      } catch {
+        setError('Could not delete this habit.')
+      }
+    }
+  }
+
+  const visible = habits.filter(h => (showArchived ? h.archived : !h.archived))
+  const today = useLocalToday()
+  const weekDates = useMemo(() => recentLocalDates(7, today), [today])
+
+  return (
+    <section>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="page-title">Habits</h1>
+          <p className="mt-1 text-sm text-stone-500">Small actions, checked off by day.</p>
+        </div>
+        <div className="flex gap-4 text-sm">
+          <button className={!showArchived ? 'font-medium' : 'text-stone-500'} onClick={() => setShowArchived(false)}>
+            Active
+          </button>
+          <button className={showArchived ? 'font-medium' : 'text-stone-500'} onClick={() => setShowArchived(true)}>
+            Archived
+          </button>
+        </div>
+      </div>
+
+      {error && <ErrorMessage>{error}</ErrorMessage>}
+
+      {!showArchived && (
+        <form onSubmit={submit} className="mt-6 border-y border-stone-200 py-5">
+          <h2 className="font-medium">{editing ? 'Edit habit' : 'Add a daily habit'}</h2>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="field">
+              <span>Habit name</span>
+              <input
+                required
+                aria-label="Habit name"
+                value={title}
+                onChange={e => setTitle(e.target.value)}
+                placeholder="Read for 20 minutes"
+              />
+            </label>
+            <label className="field">
+              <span>Link to a resolution (optional)</span>
+              <select aria-label="Linked resolution" value={resolutionId} onChange={e => setResolutionId(e.target.value)}>
+                <option value="">No linked resolution</option>
+                {resolutions
+                  .filter(r => !r.archived)
+                  .map(r => (
+                    <option key={r.id} value={r.id}>
+                      {r.title}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          </div>
+          <label className="field mt-3">
+            <span>Description (optional)</span>
+            <input aria-label="Habit description" value={description} onChange={e => setDescription(e.target.value)} />
+          </label>
+          <div className="mt-3 flex gap-3">
+            <button className="button-primary">{editing ? 'Save habit' : 'Add habit'}</button>
+            {editing && (
+              <button type="button" className="button-secondary" onClick={reset}>
+                Cancel
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+
+      {visible.length === 0 ? (
+        <p className="py-8 text-sm text-stone-500">No active habits today.</p>
+      ) : (
+        <ul className="divide-y divide-stone-200">
+          {visible.map(h => {
+            const linked = resolutions.find(r => r.id === h.resolutionId)
+            const history = checkIns
+              .filter(c => c.habitId === h.id)
+              .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
+              .slice(0, 5)
+            const todayDone = checkIns.some(c => c.habitId === h.id && c.date === today)
+            const checkPending = pendingCheckIns.has(`${h.id}:${today}`)
+            const streak = calculateHabitStreaks(checkIns, h.id, today)
+
+            return (
+              <li key={h.id} className="py-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <label className="flex min-w-0 items-start gap-3">
+                      <input
+                        className="mt-1 h-4 w-4 accent-emerald-800"
+                        type="checkbox"
+                        checked={todayDone}
+                        disabled={checkPending}
+                        onChange={e => void check(h.id, today, e.target.checked)}
+                        aria-label={`Complete ${h.title} today`}
+                      />
+                      <span>
+                        <span className="font-medium">{h.title}</span>
+                        {h.description && <span className="block text-sm text-stone-500">{h.description}</span>}
+                        {linked && (
+                          <Link className="mt-1 block text-xs text-stone-500 underline" to={`/resolutions/${linked.id}`}>
+                            Linked to {linked.title}
+                          </Link>
+                        )}
+                      </span>
+                    </label>
+
+                    <div className="streak-pills" aria-label={`${h.title} streak summary`}>
+                      <span className="streak-pill">Current streak: {streak.currentStreak}d</span>
+                      <span className="streak-pill">Best: {streak.longestStreak}d</span>
+                      <span className="streak-pill">7d: {streak.rate7d}%</span>
+                    </div>
+
+                    {!h.archived && (
+                      <div className="backfill-strip" role="group" aria-label={`Last 7 days for ${h.title}`}>
+                        {weekDates.map(day => {
+                          const dayDone = checkIns.some(c => c.habitId === h.id && c.date === day)
+                          const dayPending = pendingCheckIns.has(`${h.id}:${day}`)
+                          const parsed = parseISO(day)
+                          return (
+                            <button
+                              key={day}
+                              type="button"
+                              className={`backfill-day${dayDone ? ' done' : ''}`}
+                              aria-pressed={dayDone}
+                              aria-label={`${h.title} check-in for ${day}`}
+                              disabled={dayPending}
+                              onClick={() => void check(h.id, day, !dayDone)}
+                            >
+                              <span className="backfill-weekday">{format(parsed, 'EEE')}</span>
+                              <span className="backfill-num">{format(parsed, 'd')}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+
+                    <span className="mt-2 block text-xs text-stone-500">
+                      Recent: {history.length ? history.map(c => c.date).join(' · ') : 'No check-ins yet'}
+                    </span>
+                  </div>
+
+                  <div className="flex gap-3 text-sm">
+                    <button
+                      className="text-stone-600 underline"
+                      onClick={() => {
+                        setEditing(h.id)
+                        setTitle(h.title)
+                        setDescription(h.description)
+                        setResolutionId(h.resolutionId ?? '')
+                        setError('')
+                      }}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      className="text-stone-600 underline"
+                      onClick={async () => {
+                        try {
+                          await repository.archiveHabit(h.id, !h.archived)
+                          await refresh()
+                        } catch {
+                          setError('Could not update archive status.')
+                        }
+                      }}
+                    >
+                      {h.archived ? 'Restore' : 'Archive'}
+                    </button>
+                    <button className="text-red-800 underline" onClick={() => void remove(h)}>
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+
+      <section className="mt-10 border-t border-stone-200 pt-5">
+        <h2 className="section-title mt-0">Check-in history</h2>
+        <p className="text-sm text-stone-500">
+          Use today’s checkbox or the 7-day strip above to record or backfill check-ins for the past week.
+        </p>
+      </section>
+    </section>
+  )
 }
