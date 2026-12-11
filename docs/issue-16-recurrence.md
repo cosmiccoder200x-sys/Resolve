@@ -32,3 +32,10 @@ This is an integration contract, not a claim that the unmerged PR #15 has alread
 - [x] Add unit, migration, backup and browser regression tests.
 - [ ] Verify combined backup-engine integration once #15 lands; confirm final upstream CI before merge.
 
+
+## Verification update — 2026-12-09
+
+- Resolution pace E2E passed on the production build of `1626cca` with explicit save-completion and route-transition assertions (test-only change).
+- PR #15 (`f095884898d8b0c2fda37257d6137e46eb7378d0`) remains unmerged. A separate local combined checkout resolved Settings conflicts, preserved #9 reminder events/local export filenames, normalized backup habit histories, compared normalized histories for conflicts, and displayed schedule history in recovery previews.
+- Combined checkout: 57/57 unit/integration tests, lint, type-check and build passed. The monthly recurrence/legacy import/delete-and-restore recovery preview browser scenario passed. Five added integration tests cover round-trip/idempotency, legacy preservation/defaults, keep-local/use-imported, malformed history rejection and stale previews.
+- Do not merge the other contributor's PR as part of #16. See the separate integration verification branch for the tested combination; recheck against the actual merged upstream revision.
