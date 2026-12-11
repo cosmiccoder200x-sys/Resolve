@@ -11,15 +11,15 @@
 
 ## Backup interoperability (#12 / PR #15)
 
-Keep the existing version-1 backup envelope and the same five record collections. Schedule history is an additive optional property on habit records. `restoreHabitSchedule(imported, local?)` validates/normalizes a complete history, defaults missing legacy history to daily for new habits, and retains an existing local history for a matching legacy habit. Explicit malformed histories are rejected; do not silently downgrade them. The current import path runs normalization inside its transaction.
+Keep the existing version-1 backup envelope and the same five record collections. Schedule history is an additive optional property on habit records. `restoreHabitSchedule(imported, local?)` validates/normalizes a complete history, defaults missing legacy history to daily for new habits, and retains an existing local history for a matching legacy habit. Explicit malformed histories are rejected; do not silently downgrade them. The recovery preview normalizes imported history against its local snapshot; the atomic apply checks the snapshot digest before writing.
 
-PR #15 is not merged into the upstream base used for this implementation. Its validator reconstructs habit objects, and its merge equality currently omits schedule history. When integrating it:
+PR #15 initially reconstructed habit objects without schedule history. The integration now applies the following compatibility changes:
 1. Normalize imported habit history with `restoreHabitSchedule` using the matching existing habit; report validation errors through its record-issue mechanism, rather than stripping fields.
 2. Compare normalized histories in habit equality, so schedule-only differences receive the same conflict decision as other habit changes. A legacy record with missing history inherits matching local history; explicit history is a deliberate imported value.
 3. Preserve the chosen history in the existing atomic transaction and snapshot digest. No additional stores or backup collections are required.
 4. Rerun backup merge/restore, stale-plan, schedule-history and browser tests on the combined branch.
 
-This is an integration contract, not a claim that the unmerged PR #15 has already been integrated. Attempted coordination via a PR comment was blocked by GitHub integration permissions.
+PR #15 has since merged into upstream at 98ff709. The merge resolution retains its recovery preview, atomic restore, and #9 reminder settings, with the previously tested recurrence compatibility changes.
 
 ## Progress checklist
 
@@ -30,7 +30,8 @@ This is an integration contract, not a claim that the unmerged PR #15 has alread
 - [x] Integrate schedule-aware analytics.
 - [x] Implement schedule editor, dashboard and backfill UI.
 - [x] Add unit, migration, backup and browser regression tests.
-- [ ] Verify combined backup-engine integration once #15 lands; confirm final upstream CI before merge.
+- [x] Integrate the merged backup engine and add compatibility coverage.
+- [ ] Confirm final upstream CI before merge.
 
 
 ## Verification update — 2026-12-09
@@ -39,3 +40,7 @@ This is an integration contract, not a claim that the unmerged PR #15 has alread
 - PR #15 (`f095884898d8b0c2fda37257d6137e46eb7378d0`) remains unmerged. A separate local combined checkout resolved Settings conflicts, preserved #9 reminder events/local export filenames, normalized backup habit histories, compared normalized histories for conflicts, and displayed schedule history in recovery previews.
 - Combined checkout: 57/57 unit/integration tests, lint, type-check and build passed. The monthly recurrence/legacy import/delete-and-restore recovery preview browser scenario passed. Five added integration tests cover round-trip/idempotency, legacy preservation/defaults, keep-local/use-imported, malformed history rejection and stale previews.
 - Do not merge the other contributor's PR as part of #16. See the separate integration verification branch for the tested combination; recheck against the actual merged upstream revision.
+
+## Upstream merge — 2026-12-11
+
+Merged upstream main at `98ff709` into the signed-off feature branch. Kept upstream Settings and its reminder event/local export filename behavior. Added schedule history to backup validation, conflict comparison and recovery preview; updated recurrence E2E to confirm recovery explicitly.
