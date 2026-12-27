@@ -40,10 +40,17 @@ export function buildWeeklyPlan(start: string, settings: WeeklyPlannerSettings, 
     else { day.items.push({ kind: 'habit', id: habit.id, title: habit.title, minutes }); day.used += minutes }
   }
   const all = new Map(resolutions.map(r => [r.id, r]))
-  const active = resolutions.filter(r => !r.archived && !isResolutionComplete(r, entries)).sort((a, b) => a.deadline.localeCompare(b.deadline) || a.id.localeCompare(b.id))
+  const entriesByResolution = new Map<string, ProgressEntry[]>()
+  for (const entry of entries) {
+    const resolutionEntries = entriesByResolution.get(entry.resolutionId) ?? []
+    resolutionEntries.push(entry)
+    entriesByResolution.set(entry.resolutionId, resolutionEntries)
+  }
+  const isComplete = (resolution: Resolution) => isResolutionComplete(resolution, entriesByResolution.get(resolution.id) ?? [])
+  const active = resolutions.filter(r => !r.archived && !isComplete(r)).sort((a, b) => a.deadline.localeCompare(b.deadline) || a.id.localeCompare(b.id))
   for (const resolution of active) {
     const base = { kind: 'resolution' as const, id: resolution.id, title: resolution.title }
-    if ((resolution.prerequisiteIds ?? []).some(id => { const prerequisite = all.get(id); return !prerequisite || !isResolutionComplete(prerequisite, entries) })) { unscheduled.push({ ...base, reason: 'incomplete prerequisite' }); continue }
+    if ((resolution.prerequisiteIds ?? []).some(id => { const prerequisite = all.get(id); return !prerequisite || !isComplete(prerequisite) })) { unscheduled.push({ ...base, reason: 'incomplete prerequisite' }); continue }
     const minutes = settings.resolutionMinutes[resolution.id]
     if (!minutes) { unscheduled.push({ ...base, reason: 'missing estimate' }); continue }
     const possible = days.filter(day => day.date >= resolution.startDate && day.date <= resolution.deadline)
